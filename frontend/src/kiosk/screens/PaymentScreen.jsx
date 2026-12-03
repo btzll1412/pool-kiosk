@@ -96,6 +96,7 @@ export default function PaymentScreen({ member, goTo, context, settings }) {
       const result = await payOnAccount(member.member_id, selectedPlan.id, context.pin, getBillingParams(selectedPlan, billing));
       goTo("status", {
         statusType: "success",
+        sound: "payment_success",
         statusTitle: "You're All Set!",
         statusMessage: result.message,
       });
@@ -121,6 +122,7 @@ export default function PaymentScreen({ member, goTo, context, settings }) {
         // Full credit payment successful
         goTo("status", {
           statusType: "success",
+        sound: "payment_success",
           statusTitle: "Payment Complete!",
           statusMessage: result.message,
         });

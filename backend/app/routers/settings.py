@@ -187,6 +187,45 @@ async def upload_kiosk_background(
     return {"success": True, "url": image_url}
 
 
+# ==================== KIOSK SOUNDS ====================
+
+@router.get("/kiosk-sounds")
+def get_kiosk_sounds(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from app.services.kiosk_sound_service import list_sounds
+    return list_sounds(db)
+
+
+@router.post("/kiosk-sounds/{event}")
+async def upload_kiosk_sound(
+    event: str,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.services.kiosk_sound_service import MAX_BYTES, save_sound
+    content = await file.read(MAX_BYTES + 1)
+    url = save_sound(db, event, file.filename, content, current_user.username)
+    log_activity(db, current_user.id, "kiosk_sound.upload", "setting", None,
+                 after={"event": event, "url": url, "filename": file.filename, "bytes": len(content)})
+    return {"success": True, "url": url}
+
+
+@router.delete("/kiosk-sounds/{event}")
+def delete_kiosk_sound(event: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from app.services.kiosk_sound_service import delete_sound
+    delete_sound(db, event, current_user.username)
+    log_activity(db, current_user.id, "kiosk_sound.remove", "setting", None, after={"event": event})
+    return {"success": True}
+
+
+@router.post("/kiosk-sounds/{event}/test")
+def test_kiosk_sound(event: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from app.services.kiosk_sound_service import request_test
+    nonce = request_test(db, event, current_user.username)
+    return {"success": True, "nonce": nonce,
+            "message": "Sent to the kiosk. It plays within a few seconds while the kiosk is on its home screen."}
+
+
 LOG_DIR = os.environ.get("LOG_DIR", "/app/logs")
 
 

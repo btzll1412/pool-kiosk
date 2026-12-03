@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { playKioskSound } from "../sound";
 import { ArrowLeft, Banknote, CreditCard, Star } from "lucide-react";
 import toast from "react-hot-toast";
 import NumPad from "../components/NumPad";
@@ -56,10 +57,12 @@ export default function SplitPaymentScreen({ member, goTo, context, settings }) 
       const cashMsg = (settings.cash_success_message || "Place {amount} in the cash box.").replace("{amount}", cashAmountStr);
       goTo("status", {
         statusType: "success",
+        sound: "cash_payment",
         statusTitle: "Payment Complete!",
         statusMessage: `${cashMsg} Card charged: ${settings.currency}${cardAmount.toFixed(2)}.`,
       });
     } catch (err) {
+      playKioskSound("payment_declined");
       toast.error(err.response?.data?.detail || "Payment failed");
     } finally {
       setLoading(false);

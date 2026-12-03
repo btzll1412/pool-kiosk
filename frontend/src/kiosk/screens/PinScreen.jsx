@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { playKioskSound } from "../sound";
 import { ArrowLeft, Lock } from "lucide-react";
 import toast from "react-hot-toast";
 import NumPad from "../components/NumPad";
@@ -28,6 +29,7 @@ export default function PinScreen({ member, goTo, goIdle, context }) {
           statusMessage: "Welcome back! Your membership is now active.",
         });
       } catch (err) {
+        playKioskSound(err.response?.status === 423 ? "pin_locked" : "pin_wrong");
         toast.error(err.response?.data?.detail || "Invalid PIN");
         setPin("");
       } finally {
@@ -41,6 +43,7 @@ export default function PinScreen({ member, goTo, goIdle, context }) {
       await verifyPin(member.member_id, pin);
       goTo(afterPin, { pin });
     } catch (err) {
+      playKioskSound(err.response?.status === 423 ? "pin_locked" : "pin_wrong");
       toast.error(err.response?.data?.detail || "Invalid PIN");
       setPin("");
     } finally {

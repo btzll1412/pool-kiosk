@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { playKioskSound } from "../sound";
 
 export default function InactivityTimer({
   timeoutSeconds = 30,
@@ -39,6 +40,7 @@ export default function InactivityTimer({
       timeoutRef.current = setTimeout(() => {
         console.log("[InactivityTimer] Timeout fired! Showing warning dialog");
         setWarning(true);
+        playKioskSound("inactivity_warning");
         warningRef.current = true;
         setCountdown(warningSeconds);
 

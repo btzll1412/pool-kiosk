@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from "react";
+import { playKioskSound } from "../sound";
 import { ArrowLeft, CreditCard, Loader2, CheckCircle, XCircle, Smartphone } from "lucide-react";
 import toast from "react-hot-toast";
 import KioskButton from "../components/KioskButton";
@@ -63,6 +64,7 @@ export default function TerminalPaymentScreen({ member, goTo, context, settings 
         } else {
           setStatus("failed");
           setError(result.error || "Payment was declined");
+          playKioskSound("payment_declined");
         }
       } else if (result.status === "error") {
         cleanup();
@@ -134,6 +136,7 @@ export default function TerminalPaymentScreen({ member, goTo, context, settings 
   const handleDone = () => {
     goTo("status", {
       statusType: "success",
+      sound: "payment_success",
       statusTitle: "Payment Complete!",
       statusMessage: `Card payment of ${settings.currency}${price.toFixed(2)} processed successfully.`,
     });

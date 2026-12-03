@@ -4,6 +4,33 @@
 
 ---
 
+## Kiosk sounds: one uploaded recording per action (2026-12-03)
+
+- **Admin:** Settings → Kiosk Display → "Kiosk Sound" (master on/off, volume 0-100, quiet hours
+  start/end, overnight ranges OK) and "Kiosk Sound Recordings": one row per action with Upload /
+  Replace, Play here (admin browser), Test on kiosk, Remove (confirm), per-action On/Off.
+  MP3/WAV/M4A/OGG ≤ 5 MB, magic bytes checked. No recording = silent.
+- **Actions (13):** checkin_success, unknown_card, no_plan, expired, frozen, outside_hours,
+  inactive_member, payment_success, payment_declined, cash_payment, pin_wrong, pin_locked,
+  inactivity_warning (`services/kiosk_sound_service.EVENTS`).
+- **Storage:** `/app/uploads/sounds/<event>_<hex>.<ext>` (host `./uploads`), URL in setting
+  `kiosk_sound_<event>`, switch in `kiosk_sound_<event>_enabled`. Replacing/removing deletes the old
+  file. App backups now embed every uploaded file (`files` key, base64, ≤10 MB each) and restore
+  writes them back (path-traversal safe) — this also covers the kiosk background image.
+- **Kiosk:** `kiosk/sound.js` preloads recordings from `/kiosk/settings` → `kiosk_sounds`; one sound
+  at a time; respects master switch, volume, quiet hours (pool timezone). Hooks: card swipe
+  (`MemberStatus.swipe_outcome` added to `/kiosk/scan`), auto/manual check-in, 403 hours refusal,
+  scan 404 (unknown/inactive), StatusScreen `context.sound` for payments (cash screens →
+  cash_payment), card/terminal/split/guest declines, PIN 401/423, inactivity warning.
+- **Test on kiosk:** admin writes `kiosk_sound_test = "<event>|<unixts+hex>"`; kiosk polls
+  `GET /kiosk/sound-test` every 5 s while idle (excluded from perf.log) and plays each new nonce once;
+  after a reload it only plays requests < 20 s old. Plays even if the action is off / quiet hours.
+- **Kiosk PC (Chrome):** add `--autoplay-policy=no-user-gesture-required` to the kiosk shortcut so
+  sounds play without a prior touch.
+- Admin Settings: the sound section mirrors server-side changes into page state so "Save Changes"
+  can't overwrite an upload with stale values.
+- Tests: `tests/test_kiosk_sounds.py` (12); suite 226. Frontend render/logic checks 19.
+
 ## Kiosk Add Money now requires a real payment (2026-11-15)
 
 - **Hole closed:** `POST /api/kiosk/add-credit` credited any typed amount (recorded as "cash") with no
@@ -1428,4 +1455,4 @@ Owner sells things that are not memberships (snacks, towels, lessons...) and wan
 
 ---
 
-## Last Updated: 2026-11-15 (Item Sales page; timezone fixes; admin membership credit)
+## Last Updated: 2026-12-03 (Item Sales page; timezone fixes; admin membership credit)

@@ -428,3 +428,9 @@ export async function getAccountHistory(member_id, pin) {
   const { data } = await kiosk.post("/account-history", { member_id, pin });
   return data;
 }
+
+// Admin "Test on kiosk" requests (polled while idle)
+export async function getSoundTest() {
+  const { data } = await kiosk.get("/sound-test");
+  return data;
+}

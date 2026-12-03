@@ -59,6 +59,8 @@ class MemberStatus(BaseModel):
     active_membership: "ActiveMembershipInfo | None" = None
     is_frozen: bool = False
     frozen_until: date | None = None
+    # What this card swipe was classified as (no_action / no_plan / expired / frozen); used by kiosk sounds
+    swipe_outcome: str | None = None
 
 
 class ActiveMembershipInfo(BaseModel):

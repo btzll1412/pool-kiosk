@@ -31,6 +31,8 @@ import ViewPlansScreen from "./screens/ViewPlansScreen";
 import AddMoneyScreen from "./screens/AddMoneyScreen";
 import BillingOptionsScreen from "./screens/BillingOptionsScreen";
 import ItemDetailsScreen from "./screens/ItemDetailsScreen";
+import { configureKioskSounds, playKioskSound, playKioskSoundTest } from "./sound";
+import { getSoundTest } from "../api/kiosk";
 
 const SCREENS = {
   idle: IdleScreen,
@@ -96,6 +98,42 @@ export default function KioskApp() {
   useEffect(() => {
     fetchSettings();
   }, [fetchSettings]);
+
+  // Kiosk sounds follow the settings (new/replaced recordings are preloaded here)
+  useEffect(() => {
+    configureKioskSounds(settings.kiosk_sounds, settings.timezone);
+  }, [settings.kiosk_sounds, settings.timezone]);
+
+  // Admin "Test on kiosk": poll every 5 s while idle and play each new request once.
+  const lastSoundTestRef = useRef(null);
+  useEffect(() => {
+    if (screen !== "idle") return undefined;
+    let stopped = false;
+    const check = async () => {
+      try {
+        const t = await getSoundTest();
+        if (stopped || !t?.nonce) return;
+        if (lastSoundTestRef.current === null) {
+          lastSoundTestRef.current = t.nonce;
+          // On (re)load only play a request made in the last 20 s, never an old one
+          const issued = Number(String(t.nonce).slice(0, 10));
+          if (!(issued && Date.now() / 1000 - issued < 20)) return;
+        } else if (t.nonce === lastSoundTestRef.current) {
+          return;
+        }
+        lastSoundTestRef.current = t.nonce;
+        playKioskSoundTest(t.url, t.event);
+      } catch {
+        // ignore: tests are best-effort
+      }
+    };
+    check();
+    const id = setInterval(check, 5000);
+    return () => {
+      stopped = true;
+      clearInterval(id);
+    };
+  }, [screen]);
 
   // Report uncaught errors so admins can see why the kiosk misbehaved
   useEffect(() => {
@@ -197,17 +235,20 @@ export default function KioskApp() {
       try {
         const data = await scanCard(rfid_uid);
         setMember(data);
+        if (["no_plan", "expired", "frozen"].includes(data.swipe_outcome)) playKioskSound(data.swipe_outcome);
 
         // Auto check-in for monthly pass and unlimited members
         if ((data.is_unlimited || data.active_membership?.plan_type === "monthly") && !data.is_frozen) {
           try {
             await checkin(data.member_id, 0);
+            playKioskSound("checkin_success");
             goTo("status", {
               statusType: "success",
               statusTitle: `Welcome, ${data.first_name}!`,
               statusMessage: "Checked in successfully. Enjoy your swim!",
             });
-          } catch {
+          } catch (err) {
+            if (err?.response?.status === 403) playKioskSound("outside_hours");
             // If check-in fails, go to member screen anyway
             setScreen("member");
           }
@@ -215,7 +256,9 @@ export default function KioskApp() {
           // Swim pass, single, or no active plan - go to member screen
           setScreen("member");
         }
-      } catch {
+      } catch (err) {
+        const detail = String(err?.response?.data?.detail || "");
+        if (err?.response?.status === 404) playKioskSound(/inactive/i.test(detail) ? "inactive_member" : "unknown_card");
         toast.error(`Card ${rfid_uid} not recognized. Please see staff for assistance.`, {
           id: "card-not-found",
         });

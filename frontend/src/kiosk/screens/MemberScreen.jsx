@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { playKioskSound } from "../sound";
 import { ArrowLeft, DollarSign, LogIn, Settings, ShoppingBag, Snowflake } from "lucide-react";
 import toast from "react-hot-toast";
 import MemberCard from "../components/MemberCard";
@@ -21,8 +22,10 @@ export default function MemberScreen({ member, goTo, goIdle }) {
     setLoading(true);
     try {
       const result = await checkin(member.member_id, 0);
+      playKioskSound("checkin_success");
       goTo("checkin", { checkinResult: result });
     } catch (err) {
+      if (err.response?.status === 403) playKioskSound("outside_hours");
       toast.error(err.response?.data?.detail || "Check-in failed");
     } finally {
       setLoading(false);

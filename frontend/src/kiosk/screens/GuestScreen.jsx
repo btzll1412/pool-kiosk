@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { playKioskSound } from "../sound";
 import { ArrowLeft, Banknote, CreditCard, UserPlus, Delete, Split, XCircle } from "lucide-react";
 import toast from "react-hot-toast";
 import KioskButton from "../components/KioskButton";
@@ -160,12 +161,14 @@ export default function GuestScreen({ goTo, goIdle, settings }) {
       const data = await guestPayCard(name.trim(), phone.trim() || null, selectedPlan.id, cleanCardNumber, expDate, cvv, itemFields);
       goTo("status", {
         statusType: "success",
+        sound: "payment_success",
         statusTitle: successTitle,
         statusMessage: data.message || "Enjoy your swim!",
       });
     } catch (err) {
       const errorMsg = err.response?.data?.detail || "Payment failed. Please try again.";
       setPaymentError(errorMsg);
+      playKioskSound("payment_declined");
     } finally {
       setLoading(false);
     }
@@ -202,12 +205,14 @@ export default function GuestScreen({ goTo, goIdle, settings }) {
       );
       goTo("status", {
         statusType: "success",
+        sound: "cash_payment",
         statusTitle: successTitle,
         statusMessage: data.message || "Enjoy your swim!",
       });
     } catch (err) {
       const errorMsg = err.response?.data?.detail || "Payment failed. Please try again.";
       setPaymentError(errorMsg);
+      playKioskSound("payment_declined");
     } finally {
       setLoading(false);
     }
@@ -262,6 +267,7 @@ export default function GuestScreen({ goTo, goIdle, settings }) {
 
       goTo("status", {
         statusType: "success",
+        sound: method === "cash" ? "cash_payment" : "payment_success",
         statusTitle: successTitle,
         statusMessage: message,
       });

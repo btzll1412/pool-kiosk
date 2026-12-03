@@ -121,7 +121,8 @@ def scan_card(data: ScanRequest, request: Request, db: Session = Depends(get_db)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found or inactive")
     logger.info("Card scanned: rfid=%s, member=%s %s", data.rfid_uid, member.first_name, member.last_name)
     member_status = _build_member_status(db, member)
-    _record_presence(db, member, member_status, SwipeSource.card, data.rfid_uid)
+    outcome = _record_presence(db, member, member_status, SwipeSource.card, data.rfid_uid)
+    member_status.swipe_outcome = outcome.value if outcome else None
     return member_status
 
 
@@ -130,6 +131,7 @@ def _record_presence(db: Session, member: Member, member_status: MemberStatus, s
         db, member, has_usable_plan=member_status.active_membership is not None, is_frozen=member_status.is_frozen,
     )
     swipe_service.record_swipe(db, outcome, member=member, card_uid=card_uid, source=source)
+    return outcome
 
 
 @router.post("/client-error", status_code=204)
@@ -601,6 +603,23 @@ def get_kiosk_plans(request: Request, db: Session = Depends(get_db), is_senior: 
     return result
 
 
+def _kiosk_sound_config(db: Session) -> dict:
+    from app.services.kiosk_sound_service import kiosk_sound_config
+    try:
+        return kiosk_sound_config(db)
+    except Exception:  # sounds must never break the kiosk settings call
+        logger.exception("kiosk sound config failed")
+        return {"enabled": False, "events": {}}
+
+
+@router.get("/sound-test")
+@limiter.limit("60/minute")
+def kiosk_sound_test(request: Request, db: Session = Depends(get_db)):
+    """Polled by the kiosk: the latest "Test on kiosk" request from the admin."""
+    from app.services.kiosk_sound_service import pending_test
+    return pending_test(db)
+
+
 @router.get("/settings")
 @limiter.limit("60/minute")
 def get_kiosk_settings(request: Request, db: Session = Depends(get_db)):
@@ -642,6 +661,7 @@ def get_kiosk_settings(request: Request, db: Session = Depends(get_db)):
         "kiosk_ui_scale": get_setting(db, "kiosk_ui_scale", "normal"),
         "kiosk_reload_interval_seconds": get_setting(db, "kiosk_reload_interval_seconds", "30"),
         # Add Money: max per top-up and the message shown above it (admin-editable)
+        "kiosk_sounds": _kiosk_sound_config(db),
         "kiosk_topup_max": get_setting(db, "kiosk_topup_max", "500"),
         "kiosk_topup_limit_message": get_setting(
             db, "kiosk_topup_limit_message",

@@ -9,6 +9,7 @@ import ConfirmDialog from "../../../shared/ConfirmDialog";
 import PageHeader from "../../../shared/PageHeader";
 import { SkeletonLine } from "../../../shared/Skeleton";
 import { useTimezone, formatDateTime, getTodayDate } from "../../../context/TimezoneContext";
+import KioskSoundSection from "./KioskSoundSection";
 
 const CATEGORIES = [
   { id: "general", label: "General", icon: Settings2 },
@@ -142,6 +143,17 @@ const settingGroups = [
       { key: "kiosk_lock_message", label: "Lock Message", type: "text", helpText: "Message shown when kiosk is locked" },
       { key: "kiosk_overlay_enabled", label: "Show Overlay", type: "toggle", helpText: "Display a custom message overlay on the home screen" },
       { key: "kiosk_overlay_text", label: "Overlay Text", type: "textarea", helpText: "Special announcement or notice to display" },
+    ],
+  },
+  {
+    title: "Kiosk Sound",
+    description: "Sounds the kiosk plays for card swipes, check-ins, payments and errors",
+    category: "kiosk",
+    fields: [
+      { key: "kiosk_sound_enabled", label: "Kiosk Sounds On", type: "toggle", helpText: "Master switch for every kiosk sound" },
+      { key: "kiosk_sound_volume", label: "Volume (0-100)", type: "number", helpText: "Volume of the recordings on the kiosk. The Windows volume on the kiosk PC also applies." },
+      { key: "kiosk_sound_quiet_start", label: "Quiet Hours Start", type: "time", helpText: "No sounds from this time. Leave empty for no quiet hours." },
+      { key: "kiosk_sound_quiet_end", label: "Quiet Hours End", type: "time", helpText: "Sounds resume at this time. Overnight ranges like 22:00 to 07:00 work." },
     ],
   },
   {
@@ -458,7 +470,8 @@ export default function Settings() {
             <BackupRestoreSection />
           </>
         ) : (
-          filteredGroups.map((group) => (
+          <>
+          {filteredGroups.map((group) => (
             <Card key={group.title}>
               <CardHeader
                 title={group.title}
@@ -476,7 +489,13 @@ export default function Settings() {
                 ))}
               </div>
             </Card>
-          ))
+          ))}
+          {activeCategory === "kiosk" && (
+            <KioskSoundSection
+              onServerChange={(key, value) => setSettings((s) => ({ ...s, [key]: value }))}
+            />
+          )}
+          </>
         )}
       </div>
 

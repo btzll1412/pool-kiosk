@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from "react";
+import { playKioskSound } from "../sound";
 import { ArrowLeft, CreditCard, Keyboard, Star, CheckSquare, Square, Delete, XCircle } from "lucide-react";
 import toast from "react-hot-toast";
 import KioskButton from "../components/KioskButton";
@@ -181,10 +182,11 @@ export default function CardPaymentScreen({ member, goTo, context, settings }) {
       if (payResult.credit_used > 0) {
         message = `${settings.currency}${Number(payResult.credit_used).toFixed(2)} credit applied. ` + message;
       }
-      goTo("status", { statusType: "success", statusTitle: topup ? "Money Added!" : "Payment Complete!", statusMessage: message });
+      goTo("status", { statusType: "success", statusTitle: topup ? "Money Added!" : "Payment Complete!", statusMessage: message, sound: "payment_success" });
     } catch (err) {
       const errorMsg = err.response?.data?.detail || "Payment failed. Please try again.";
       setPaymentError(errorMsg);
+      playKioskSound("payment_declined");
       setSwipeStatus("error");
       setSwipeData("");
     } finally {
@@ -211,10 +213,11 @@ export default function CardPaymentScreen({ member, goTo, context, settings }) {
       if (data.credit_used > 0) {
         message = `${settings.currency}${Number(data.credit_used).toFixed(2)} credit applied. ` + message;
       }
-      goTo("status", { statusType: "success", statusTitle: topup ? "Money Added!" : "Payment Complete!", statusMessage: message });
+      goTo("status", { statusType: "success", statusTitle: topup ? "Money Added!" : "Payment Complete!", statusMessage: message, sound: "payment_success" });
     } catch (err) {
       const errorMsg = err.response?.data?.detail || "Payment failed. Please try again.";
       setPaymentError(errorMsg);
+      playKioskSound("payment_declined");
     } finally {
       setLoading(false);
     }
@@ -245,10 +248,11 @@ export default function CardPaymentScreen({ member, goTo, context, settings }) {
       if (data.credit_used > 0) {
         message = `${settings.currency}${Number(data.credit_used).toFixed(2)} credit applied. ` + message;
       }
-      goTo("status", { statusType: "success", statusTitle: topup ? "Money Added!" : "Payment Complete!", statusMessage: message });
+      goTo("status", { statusType: "success", statusTitle: topup ? "Money Added!" : "Payment Complete!", statusMessage: message, sound: "payment_success" });
     } catch (err) {
       const errorMsg = err.response?.data?.detail || "Payment failed. Please try again.";
       setPaymentError(errorMsg);
+      playKioskSound("payment_declined");
     } finally {
       setLoading(false);
     }

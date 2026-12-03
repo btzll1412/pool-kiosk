@@ -28,3 +28,21 @@ export const uploadKioskBackground = (file) => {
 
 export const revealSetting = (key) =>
   client.get(`/settings/reveal/${encodeURIComponent(key)}`).then((r) => r.data);
+
+// Kiosk sounds: one uploaded recording per kiosk action
+export const getKioskSounds = () =>
+  client.get("/settings/kiosk-sounds").then((r) => r.data);
+
+export const uploadKioskSound = (event, file) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  return client.post(`/settings/kiosk-sounds/${encodeURIComponent(event)}`, formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  }).then((r) => r.data);
+};
+
+export const deleteKioskSound = (event) =>
+  client.delete(`/settings/kiosk-sounds/${encodeURIComponent(event)}`).then((r) => r.data);
+
+export const testKioskSound = (event) =>
+  client.post(`/settings/kiosk-sounds/${encodeURIComponent(event)}/test`).then((r) => r.data);

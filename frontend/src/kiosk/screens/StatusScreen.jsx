@@ -1,4 +1,5 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
+import { playKioskSound } from "../sound";
 import { AlertCircle, CheckCircle, Home, Info } from "lucide-react";
 import AutoReturnBar from "../components/AutoReturnBar";
 import KioskButton from "../components/KioskButton";
@@ -46,6 +47,12 @@ export default function StatusScreen({ goIdle, context, settings }) {
   const Icon = icons[type] || CheckCircle;
 
   const handleReturn = useCallback(() => goIdle(), [goIdle]);
+
+  // Payment screens pass the action's sound along (e.g. "payment_success", "cash_payment")
+  const sound = context.sound;
+  useEffect(() => {
+    if (sound) playKioskSound(sound);
+  }, [sound]);
 
   return (
     <div className={`flex h-full flex-col items-center justify-center px-8 text-center ${bgColors[type]}`}>

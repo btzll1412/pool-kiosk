@@ -163,6 +163,7 @@ def create_backup_data(db: Session, export_type: str = "automatic") -> dict:
             for row in rows
         ]
 
+    files = _collect_upload_files()
     return {
         "export_version": BACKUP_FORMAT_VERSION,
         "export_date": datetime.now(timezone.utc).isoformat(),
@@ -170,7 +171,59 @@ def create_backup_data(db: Session, export_type: str = "automatic") -> dict:
         "schema_revision": _schema_revision(db),
         "table_counts": {name: len(rows) for name, rows in data.items()},
         "data": data,
+        # Uploaded files (kiosk sounds, kiosk background) so a restore brings them back too
+        "files": files,
     }
+
+
+UPLOADS_DIR = os.environ.get("UPLOAD_DIR", "/app/uploads")
+UPLOAD_FILE_MAX = 10 * 1024 * 1024
+
+
+def _collect_upload_files() -> dict[str, str]:
+    """{relative path: base64} for every uploaded file (skips anything over 10 MB)."""
+    import base64
+
+    out: dict[str, str] = {}
+    if not os.path.isdir(UPLOADS_DIR):
+        return out
+    for root, _dirs, names in os.walk(UPLOADS_DIR):
+        for name in names:
+            path = os.path.join(root, name)
+            rel = os.path.relpath(path, UPLOADS_DIR)
+            try:
+                if os.path.getsize(path) > UPLOAD_FILE_MAX:
+                    logger.warning("Backup: skipping large upload %s", rel)
+                    continue
+                with open(path, "rb") as fh:
+                    out[rel] = base64.b64encode(fh.read()).decode("ascii")
+            except OSError:
+                logger.exception("Backup: could not read upload %s", rel)
+    return out
+
+
+def _restore_upload_files(files: dict | None) -> int:
+    """Write uploaded files from a backup back to disk. Never escapes the uploads folder."""
+    import base64
+
+    if not files:
+        return 0
+    base = os.path.realpath(UPLOADS_DIR)
+    written = 0
+    for rel, b64 in files.items():
+        target = os.path.realpath(os.path.join(base, rel))
+        if not target.startswith(base + os.sep):
+            logger.warning("Restore: refusing upload path outside uploads dir: %s", rel)
+            continue
+        try:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "wb") as fh:
+                fh.write(base64.b64decode(b64))
+            written += 1
+        except (OSError, ValueError):
+            logger.exception("Restore: could not write upload %s", rel)
+    logger.info("Restore: wrote %d uploaded files", written)
+    return written
 
 
 def encode_backup(backup_data: dict) -> bytes:
@@ -315,6 +368,7 @@ def restore_from_archive(db: Session, content: bytes, source: str) -> dict:
     stats = restore_backup_data(db, backup_data)
     for key, value in run_history.items():
         set_setting(db, key, value)
+    _restore_upload_files(backup_data.get("files"))
 
     logger.info("System restored from %s (safety backup: %s)", source, safety["filename"])
     return {

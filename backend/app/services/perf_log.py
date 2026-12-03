@@ -157,7 +157,7 @@ class RequestTimingMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
-        if not path.startswith("/api") or path == "/api/health":
+        if not path.startswith("/api") or path in ("/api/health", "/api/kiosk/sound-test"):
             return await call_next(request)
         reset_query_count()
         t0 = time.perf_counter()

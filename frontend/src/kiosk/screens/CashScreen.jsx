@@ -58,6 +58,7 @@ export default function CashScreen({ member, goTo, goIdle, context, settings }) 
 
       goTo("status", {
         statusType: "success",
+        sound: "cash_payment",
         statusTitle: topup ? "Money Added!" : "Payment Complete!",
         statusMessage: message,
       });
