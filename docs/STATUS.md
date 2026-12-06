@@ -4,6 +4,26 @@
 
 ---
 
+## Kiosk sounds: text-to-speech per action (2026-12-06)
+
+- Each action now has two sources kept side by side: **Recording** (upload) and **Text-to-speech**
+  (typed text). A switch picks which one the kiosk plays; switching never deletes the other.
+  Admin row: "Play what the kiosk plays", Test on kiosk, On/Off, Recording | Text-to-speech toggle;
+  TTS editor = text (≤300 chars), voice (Female Lessac / Male Ryan), speed (slower/normal/faster),
+  **Listen** (preview, nothing saved), **Apply** (saves and makes TTS active), Remove speech.
+- Engine: Piper (`piper-tts==1.9.0`, offline, ONNX). Voices `en_US-lessac-medium`,
+  `en_US-ryan-medium` baked into the backend image at `/opt/piper-voices` (`PIPER_VOICE_DIR`);
+  image +~90 MB. Voice loaded per request (~0.5 s, ~150 MB peak) then released; one generation at a
+  time; explicit onnxruntime thread counts (default ones log affinity errors in LXC).
+  `services/tts_service.py`. Output mono 22.05 kHz WAV `sounds/<event>_tts_<hex>.wav`.
+- Settings per action: `kiosk_sound_<e>` (= active URL the kiosk plays), `_source`, `_recording`,
+  `_tts`, `_tts_text`, `_tts_voice`, `_tts_speed`, `_enabled`. Older layout (recording URL only in
+  `kiosk_sound_<e>`) is still read.
+- Endpoints: `POST /settings/kiosk-sounds/tts-preview` (WAV body), `POST /settings/kiosk-sounds/{e}/tts`,
+  `PUT /settings/kiosk-sounds/{e}/source`, `DELETE /settings/kiosk-sounds/{e}?kind=recording|tts`.
+  Kiosk side unchanged (plays the active URL).
+- Tests: 21 in `tests/test_kiosk_sounds.py` (real Piper test skips when voices absent); suite 235.
+
 ## Kiosk sounds: one uploaded recording per action (2026-12-03)
 
 - **Admin:** Settings → Kiosk Display → "Kiosk Sound" (master on/off, volume 0-100, quiet hours
@@ -1455,4 +1475,4 @@ Owner sells things that are not memberships (snacks, towels, lessons...) and wan
 
 ---
 
-## Last Updated: 2026-12-03 (Item Sales page; timezone fixes; admin membership credit)
+## Last Updated: 2026-12-06 (Item Sales page; timezone fixes; admin membership credit)

@@ -4,8 +4,12 @@ Settings keys
     kiosk_sound_enabled               "true"/"false"   master switch
     kiosk_sound_volume                "0".."100"
     kiosk_sound_quiet_start / _end    "HH:MM" or ""    no sound between these (pool local time)
-    kiosk_sound_<event>               "/api/uploads/sounds/<file>" or ""  (empty = silent)
+    kiosk_sound_<event>               URL the kiosk plays ("" = silent), derived from the active source
     kiosk_sound_<event>_enabled       "true"/"false"   per-action switch
+    kiosk_sound_<event>_source        "recording" | "tts"   which one is active
+    kiosk_sound_<event>_recording     URL of the uploaded recording (kept while TTS is active)
+    kiosk_sound_<event>_tts           URL of the generated speech (kept while the recording is active)
+    kiosk_sound_<event>_tts_text / _tts_voice / _tts_speed   what was typed for the speech
     kiosk_sound_test                  "<event>|<nonce>" written by "Test on kiosk"
 
 Files live in /app/uploads/sounds (host-mounted ./uploads, also embedded in app backups).
@@ -97,20 +101,70 @@ def _remove_file(url: str | None) -> None:
             logger.exception("[SOUND] could not remove %s", path)
 
 
+SOURCES = ("recording", "tts")
+
+
+def _get(db: Session, event: str, suffix: str, default: str = "") -> str:
+    return get_setting(db, f"kiosk_sound_{event}{suffix}", default) or default
+
+
+def _source(db: Session, event: str) -> str:
+    src = _get(db, event, "_source", "recording")
+    return src if src in SOURCES else "recording"
+
+
+def _recording_url(db: Session, event: str) -> str:
+    url = _get(db, event, "_recording")
+    if url:
+        return url
+    # Before 2026-12-06 the uploaded recording lived directly in kiosk_sound_<event>
+    legacy = _get(db, event, "")
+    return legacy if legacy and "_tts_" not in legacy and _get(db, event, "_source", "") in ("", "recording") else ""
+
+
+def _existing(url: str) -> tuple[str, int | None]:
+    path = _file_for(url)
+    if path and os.path.isfile(path):
+        return url, os.path.getsize(path)
+    return "", None
+
+
+def _sync_active(db: Session, event: str) -> str:
+    """Point kiosk_sound_<event> (what the kiosk plays) at the active source's file."""
+    src = _source(db, event)
+    url = _recording_url(db, event) if src == "recording" else _get(db, event, "_tts")
+    url, _ = _existing(url)
+    update_settings(db, {f"kiosk_sound_{event}": url})
+    return url
+
+
 def list_sounds(db: Session) -> dict:
+    from app.services import tts_service
+
     rows = []
     for key, label, when in EVENTS:
-        url = get_setting(db, f"kiosk_sound_{key}", "") or ""
-        path = _file_for(url)
-        exists = bool(path and os.path.isfile(path))
+        src = _source(db, key)
+        rec_raw = _recording_url(db, key)
+        tts_raw = _get(db, key, "_tts")
+        rec_url, rec_size = _existing(rec_raw)
+        tts_url, tts_size = _existing(tts_raw)
+        active = rec_url if src == "recording" else tts_url
         rows.append({
             "event": key,
             "label": label,
             "description": when,
-            "url": url if exists else "",
-            "enabled": (get_setting(db, f"kiosk_sound_{key}_enabled", "true") or "true") == "true",
-            "size": os.path.getsize(path) if exists else None,
-            "missing_file": bool(url) and not exists,
+            "source": src,
+            "url": active,  # what the kiosk plays now ("" = silent)
+            "size": rec_size if src == "recording" else tts_size,
+            "enabled": _get(db, key, "_enabled", "true") == "true",
+            "recording": {"url": rec_url, "size": rec_size, "missing_file": bool(rec_raw) and not rec_url},
+            "tts": {
+                "url": tts_url, "size": tts_size, "missing_file": bool(tts_raw) and not tts_url,
+                "text": _get(db, key, "_tts_text"),
+                "voice": _get(db, key, "_tts_voice", "female"),
+                "speed": _get(db, key, "_tts_speed", "normal"),
+            },
+            "missing_file": (bool(rec_raw) and not rec_url) if src == "recording" else (bool(tts_raw) and not tts_url),
         })
     return {
         "events": rows,
@@ -120,10 +174,19 @@ def list_sounds(db: Session) -> dict:
         "quiet_end": get_setting(db, "kiosk_sound_quiet_end", ""),
         "max_bytes": MAX_BYTES,
         "formats": sorted(_FORMATS),
+        "tts": tts_service.options(),
     }
 
 
+def _write(event: str, tag: str, ext: str, content: bytes) -> str:
+    name = f"{event}_{tag}{uuid.uuid4().hex[:8]}.{ext}"
+    with open(os.path.join(_sound_dir(), name), "wb") as fh:
+        fh.write(content)
+    return URL_PREFIX + name
+
+
 def save_sound(db: Session, event: str, filename: str | None, content: bytes, user: str) -> str:
+    """Upload a recording for ``event`` and make it the active source."""
     _check_event(event)
     ext = (filename or "").rsplit(".", 1)[-1].lower() if "." in (filename or "") else ""
     if ext not in _FORMATS:
@@ -137,24 +200,67 @@ def save_sound(db: Session, event: str, filename: str | None, content: bytes, us
     if not _looks_like(ext, content[:16]):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
                             detail=f"This doesn't look like a real .{ext} audio file")
-    name = f"{event}_{uuid.uuid4().hex[:8]}.{ext}"
-    with open(os.path.join(_sound_dir(), name), "wb") as fh:
-        fh.write(content)
-    old = get_setting(db, f"kiosk_sound_{event}", "")
-    url = URL_PREFIX + name
-    update_settings(db, {f"kiosk_sound_{event}": url})
+    old = _recording_url(db, event)
+    url = _write(event, "", ext, content)
+    update_settings(db, {f"kiosk_sound_{event}_recording": url, f"kiosk_sound_{event}_source": "recording"})
+    _sync_active(db, event)
     if old and old != url:
         _remove_file(old)
-    logger.info("[SOUND] uploaded event=%s file=%s bytes=%d by=%s", event, name, len(content), user)
+    logger.info("[SOUND] uploaded event=%s url=%s bytes=%d by=%s", event, url, len(content), user)
     return url
 
 
-def delete_sound(db: Session, event: str, user: str) -> None:
+def save_tts(db: Session, event: str, text: str, voice: str, speed: str, user: str) -> str:
+    """Generate speech for ``event`` from ``text`` and make it the active source."""
+    from app.services import tts_service
+
     _check_event(event)
-    old = get_setting(db, f"kiosk_sound_{event}", "")
-    update_settings(db, {f"kiosk_sound_{event}": ""})
+    clean = tts_service.clean_text(text)
+    audio = tts_service.synthesize(clean, voice, speed)
+    old = _get(db, event, "_tts")
+    url = _write(event, "tts_", "wav", audio)
+    update_settings(db, {
+        f"kiosk_sound_{event}_tts": url,
+        f"kiosk_sound_{event}_tts_text": clean,
+        f"kiosk_sound_{event}_tts_voice": voice,
+        f"kiosk_sound_{event}_tts_speed": speed,
+        f"kiosk_sound_{event}_source": "tts",
+    })
+    _sync_active(db, event)
+    if old and old != url:
+        _remove_file(old)
+    logger.info("[SOUND] tts applied event=%s voice=%s speed=%s chars=%d url=%s by=%s",
+                event, voice, speed, len(clean), url, user)
+    return url
+
+
+def set_source(db: Session, event: str, source: str, user: str) -> str:
+    _check_event(event)
+    if source not in SOURCES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Source must be recording or tts")
+    update_settings(db, {f"kiosk_sound_{event}_source": source})
+    url = _sync_active(db, event)
+    logger.info("[SOUND] source event=%s -> %s (playing %s) by=%s", event, source, url or "nothing", user)
+    return url
+
+
+def delete_sound(db: Session, event: str, user: str, kind: str | None = None) -> None:
+    """Remove the recording or the speech (default: whichever is active)."""
+    _check_event(event)
+    kind = kind or _source(db, event)
+    if kind not in SOURCES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="kind must be recording or tts")
+    if kind == "recording":
+        old = _recording_url(db, event)
+        update_settings(db, {f"kiosk_sound_{event}_recording": ""})
+        if _get(db, event, "") == old:
+            update_settings(db, {f"kiosk_sound_{event}": ""})  # legacy layout
+    else:
+        old = _get(db, event, "_tts")
+        update_settings(db, {f"kiosk_sound_{event}_tts": ""})
     _remove_file(old)
-    logger.info("[SOUND] removed event=%s by=%s", event, user)
+    _sync_active(db, event)
+    logger.info("[SOUND] removed %s event=%s by=%s", kind, event, user)
 
 
 def request_test(db: Session, event: str, user: str) -> str:

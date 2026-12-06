@@ -9,6 +9,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Text-to-speech voices for kiosk sounds (one female, one male), baked into the image
+ENV PIPER_VOICE_DIR=/opt/piper-voices
+RUN mkdir -p /opt/piper-voices && \
+    python -W ignore -m piper_tts.download_voices --download-dir /opt/piper-voices \
+        en_US-lessac-medium en_US-ryan-medium && \
+    ls -la /opt/piper-voices
+
 COPY . .
 
 EXPOSE 8000

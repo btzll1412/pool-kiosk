@@ -41,8 +41,19 @@ export const uploadKioskSound = (event, file) => {
   }).then((r) => r.data);
 };
 
-export const deleteKioskSound = (event) =>
-  client.delete(`/settings/kiosk-sounds/${encodeURIComponent(event)}`).then((r) => r.data);
+// kind: "recording" | "tts" (default: whichever is active)
+export const deleteKioskSound = (event, kind) =>
+  client.delete(`/settings/kiosk-sounds/${encodeURIComponent(event)}`, { params: kind ? { kind } : {} }).then((r) => r.data);
+
+// Text-to-speech: listen without saving (returns an audio Blob), apply to an action, choose the active source
+export const previewKioskTts = (text, voice, speed) =>
+  client.post("/settings/kiosk-sounds/tts-preview", { text, voice, speed }, { responseType: "blob" }).then((r) => r.data);
+
+export const applyKioskTts = (event, text, voice, speed) =>
+  client.post(`/settings/kiosk-sounds/${encodeURIComponent(event)}/tts`, { text, voice, speed }).then((r) => r.data);
+
+export const setKioskSoundSource = (event, source) =>
+  client.put(`/settings/kiosk-sounds/${encodeURIComponent(event)}/source`, { source }).then((r) => r.data);
 
 export const testKioskSound = (event) =>
   client.post(`/settings/kiosk-sounds/${encodeURIComponent(event)}/test`).then((r) => r.data);

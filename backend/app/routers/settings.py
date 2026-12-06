@@ -4,7 +4,8 @@ import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -195,6 +196,24 @@ def get_kiosk_sounds(db: Session = Depends(get_db), current_user: User = Depends
     return list_sounds(db)
 
 
+class _TtsRequest(BaseModel):
+    text: str
+    voice: str = "female"
+    speed: str = "normal"
+
+
+class _SourceRequest(BaseModel):
+    source: str
+
+
+@router.post("/kiosk-sounds/tts-preview")
+def preview_kiosk_tts(data: _TtsRequest, current_user: User = Depends(get_current_user)):
+    """Speak the text and return the WAV for the admin to listen to. Nothing is saved."""
+    from app.services.tts_service import synthesize
+    audio = synthesize(data.text, data.voice, data.speed)
+    return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
 @router.post("/kiosk-sounds/{event}")
 async def upload_kiosk_sound(
     event: str,
@@ -211,11 +230,35 @@ async def upload_kiosk_sound(
 
 
 @router.delete("/kiosk-sounds/{event}")
-def delete_kiosk_sound(event: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def delete_kiosk_sound(
+    event: str,
+    kind: str | None = Query(None, description="recording or tts (default: the active one)"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     from app.services.kiosk_sound_service import delete_sound
-    delete_sound(db, event, current_user.username)
-    log_activity(db, current_user.id, "kiosk_sound.remove", "setting", None, after={"event": event})
+    delete_sound(db, event, current_user.username, kind)
+    log_activity(db, current_user.id, "kiosk_sound.remove", "setting", None, after={"event": event, "kind": kind})
     return {"success": True}
+
+
+@router.post("/kiosk-sounds/{event}/tts")
+def apply_kiosk_tts(event: str, data: _TtsRequest, db: Session = Depends(get_db),
+                    current_user: User = Depends(get_current_user)):
+    from app.services.kiosk_sound_service import save_tts
+    url = save_tts(db, event, data.text, data.voice, data.speed, current_user.username)
+    log_activity(db, current_user.id, "kiosk_sound.tts", "setting", None,
+                 after={"event": event, "url": url, "text": data.text, "voice": data.voice, "speed": data.speed})
+    return {"success": True, "url": url}
+
+
+@router.put("/kiosk-sounds/{event}/source")
+def set_kiosk_sound_source(event: str, data: _SourceRequest, db: Session = Depends(get_db),
+                           current_user: User = Depends(get_current_user)):
+    from app.services.kiosk_sound_service import set_source
+    url = set_source(db, event, data.source, current_user.username)
+    log_activity(db, current_user.id, "kiosk_sound.source", "setting", None, after={"event": event, "source": data.source})
+    return {"success": True, "url": url}
 
 
 @router.post("/kiosk-sounds/{event}/test")
