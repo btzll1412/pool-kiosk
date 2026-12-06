@@ -2089,58 +2089,29 @@ def guest_pay_split(data: GuestSplitPaymentRequest, request: Request, db: Sessio
 
 
 def _build_member_status(db: Session, member: Member) -> MemberStatus:
+    from app.services.checkin_service import pick_active_membership
+
     today = _get_local_today(db)
     active_info = None
-    is_frozen = False
-    frozen_until = None
-
-    memberships = (
-        db.query(Membership)
-        .filter(Membership.member_id == member.id, Membership.is_active.is_(True))
-        .all()
-    )
-
-    for m in memberships:
-        freeze = (
-            db.query(MembershipFreeze)
-            .filter(
-                MembershipFreeze.membership_id == m.id,
-                MembershipFreeze.freeze_end.isnot(None),
-                MembershipFreeze.freeze_end >= today,
-                MembershipFreeze.freeze_start <= today,
+    # Same rule the check-in uses, so the swipe screen and the check-in can never disagree
+    m, is_frozen, frozen_until = pick_active_membership(db, member.id, today)
+    if m is not None:
+        # A usable plan wins: e.g. a frozen monthly + a swim pass checks in on the swim pass
+        is_frozen, frozen_until = False, None
+        if m.plan_type == PlanType.monthly:
+            active_info = ActiveMembershipInfo(
+                membership_id=m.id,
+                plan_name=m.plan.name if m.plan else "Monthly",
+                plan_type=m.plan_type,
+                valid_until=m.valid_until,
             )
-            .first()
-        )
-        open_freeze = (
-            db.query(MembershipFreeze)
-            .filter(MembershipFreeze.membership_id == m.id, MembershipFreeze.freeze_end.is_(None))
-            .first()
-        )
-
-        if freeze or open_freeze:
-            is_frozen = True
-            frozen_until = freeze.freeze_end if freeze else None
-            continue
-
-        if m.plan_type == PlanType.monthly and m.valid_from and m.valid_until:
-            if m.valid_from <= today <= m.valid_until:
-                active_info = ActiveMembershipInfo(
-                    membership_id=m.id,
-                    plan_name=m.plan.name if m.plan else "Monthly",
-                    plan_type=m.plan_type,
-                    valid_until=m.valid_until,
-                )
-                break
-        elif m.plan_type in (PlanType.swim_pass, PlanType.single):
-            remaining = (m.swims_total or 0) - m.swims_used
-            if remaining > 0:
-                active_info = ActiveMembershipInfo(
-                    membership_id=m.id,
-                    plan_name=m.plan.name if m.plan else ("Swim Pass" if m.plan_type == PlanType.swim_pass else "Single Swim"),
-                    plan_type=m.plan_type,
-                    swims_remaining=remaining,
-                )
-                break
+        else:
+            active_info = ActiveMembershipInfo(
+                membership_id=m.id,
+                plan_name=m.plan.name if m.plan else ("Swim Pass" if m.plan_type == PlanType.swim_pass else "Single Swim"),
+                plan_type=m.plan_type,
+                swims_remaining=(m.swims_total or 0) - (m.swims_used or 0),
+            )
 
     return MemberStatus(
         member_id=member.id,

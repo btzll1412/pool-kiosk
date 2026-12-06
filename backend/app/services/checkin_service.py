@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 from app.models.checkin import Checkin, CheckinType
 from app.models.member import Member
 from app.models.membership import Membership
+from app.models.membership_freeze import MembershipFreeze
 from app.models.plan import PlanType
 from app.services.settings_service import get_setting
 from app.services.auto_charge_service import auto_recharge_swim_pass
@@ -71,6 +72,13 @@ def perform_checkin(
                 except Exception as e:
                     logger.error("Auto-recharge error after swim pass depletion: member=%s, error=%s", member_id, e)
     else:
+        _, is_frozen, frozen_until = pick_active_membership(db, member_id)
+        if is_frozen:
+            logger.warning("Check-in refused — membership frozen: member=%s, until=%s", member_id, frozen_until)
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail=f"Your membership is on hold{f' until {frozen_until:%b %d, %Y}' if frozen_until else ''}. Please see staff.",
+            )
         logger.warning("Check-in failed — no active membership: member=%s", member_id)
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
@@ -92,49 +100,75 @@ def perform_checkin(
     return checkin
 
 
-def _get_active_membership(db: Session, member_id: uuid.UUID) -> Membership | None:
-    """
-    Get the active membership to use for check-in.
+_TYPE_PRIORITY = {PlanType.monthly: 0, PlanType.swim_pass: 1, PlanType.single: 2}
 
-    Priority order:
-    1. Monthly memberships (unlimited during period, preserves swim credits)
-    2. Swim passes (limited swims)
-    3. Single swims (one-time use)
+
+def _frozen_until(db: Session, membership: Membership, today: date) -> tuple[bool, date | None]:
+    """(is frozen today, freeze end date or None for an open-ended freeze)."""
+    dated = (
+        db.query(MembershipFreeze)
+        .filter(
+            MembershipFreeze.membership_id == membership.id,
+            MembershipFreeze.freeze_end.isnot(None),
+            MembershipFreeze.freeze_end >= today,
+            MembershipFreeze.freeze_start <= today,
+        )
+        .first()
+    )
+    if dated:
+        return True, dated.freeze_end
+    open_ended = (
+        db.query(MembershipFreeze)
+        .filter(MembershipFreeze.membership_id == membership.id, MembershipFreeze.freeze_end.is_(None))
+        .first()
+    )
+    return (True, None) if open_ended else (False, None)
+
+
+def _usable_today(m: Membership, today: date) -> bool:
+    if m.plan_type == PlanType.monthly:
+        return bool(m.valid_from and m.valid_until and m.valid_from <= today <= m.valid_until)
+    if m.plan_type in (PlanType.swim_pass, PlanType.single):
+        return bool(m.swims_total) and (m.swims_used or 0) < m.swims_total
+    return False
+
+
+def pick_active_membership(db: Session, member_id: uuid.UUID, today: date | None = None) -> tuple[Membership | None, bool, date | None]:
+    """THE rule for which plan a member uses right now — shared by the kiosk swipe screen and check-in.
+
+    Monthly-type plans (monthly / quarterly …) first, then swim passes, then single swims; within a
+    type the oldest plan first, so an older swim pass is used up before a newer one. Frozen plans are
+    never picked. Returns (membership or None, any plan frozen today, freeze end date).
     """
-    today = _get_local_today(db)
+    today = today or _get_local_today(db)
     memberships = (
         db.query(Membership)
-        .filter(
-            Membership.member_id == member_id,
-            Membership.is_active.is_(True),
-        )
+        .filter(Membership.member_id == member_id, Membership.is_active.is_(True))
+        .order_by(Membership.created_at, Membership.id)
         .all()
     )
-
-    # Separate by type for priority ordering
-    monthly = []
-    swim_pass = []
-    single = []
-
+    is_frozen, frozen_until = False, None
+    candidates = []
     for m in memberships:
-        if m.plan_type == PlanType.monthly:
-            if m.valid_from and m.valid_until and m.valid_from <= today <= m.valid_until:
-                monthly.append(m)
-        elif m.plan_type == PlanType.swim_pass:
-            if m.swims_total and m.swims_used < m.swims_total:
-                swim_pass.append(m)
-        elif m.plan_type == PlanType.single:
-            if m.swims_total and m.swims_used < m.swims_total:
-                single.append(m)
+        frozen, until = _frozen_until(db, m, today)
+        if frozen:
+            is_frozen, frozen_until = True, until
+            continue
+        if m.plan_type in _TYPE_PRIORITY and _usable_today(m, today):
+            candidates.append(m)
+    # stable sort: keeps the created_at order within each plan type
+    candidates.sort(key=lambda m: _TYPE_PRIORITY[m.plan_type])
+    chosen = candidates[0] if candidates else None
+    if len(candidates) > 1:
+        logger.info("[PLAN PICK] member=%s chose %s (%s) over %s", member_id, chosen.id, chosen.plan_type.value,
+                    ", ".join(f"{m.plan_type.value}:{m.id}" for m in candidates[1:]))
+    return chosen, is_frozen, frozen_until
 
-    # Return in priority order: monthly first, then swim pass, then single
-    if monthly:
-        return monthly[0]
-    if swim_pass:
-        return swim_pass[0]
-    if single:
-        return single[0]
-    return None
+
+def _get_active_membership(db: Session, member_id: uuid.UUID) -> Membership | None:
+    """The membership to use for a check-in (see ``pick_active_membership``)."""
+    membership, _, _ = pick_active_membership(db, member_id)
+    return membership
 
 
 def _process_membership_checkin(

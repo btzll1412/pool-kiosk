@@ -4,6 +4,20 @@
 
 ---
 
+## One plan-priority rule for swipe screen and check-in (2026-12-06)
+
+- **Bug:** with a Monthly and a swim pass both active, the kiosk swipe screen (`_build_member_status`)
+  showed whichever membership the DB listed first (usually the older swim pass) and therefore did not
+  auto check in, while check-in (`_get_active_membership`) correctly preferred the Monthly. Owner's
+  test on Betzalel Rosenberg 2026-12-06 15:54–15:56. Check-ins also ignored freezes.
+- **Fix:** `checkin_service.pick_active_membership(db, member_id)` is the single rule, used by both:
+  monthly-type → swim pass → single; oldest first within a type (`created_at`); frozen plans skipped.
+  Swipe screen reports `is_frozen` only when no other plan is usable (frozen monthly + swim pass →
+  checks in on the swim pass). A member whose only plan is frozen gets 402 "Your membership is on hold
+  until …". Multi-candidate picks are logged `[PLAN PICK]`.
+- Verified: no change for any member on the prod data copy; `tests/test_plan_priority.py` (9; 5 of
+  them fail on the old code). Suite 244.
+
 ## Kiosk sounds: text-to-speech per action (2026-12-06)
 
 - Each action now has two sources kept side by side: **Recording** (upload) and **Text-to-speech**
